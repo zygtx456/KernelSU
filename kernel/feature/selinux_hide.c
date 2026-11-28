@@ -244,7 +244,7 @@ static int __nocfi my_setprocattr(const char *name, void *value, size_t size)
         goto call_orig;
     }
 
-    if (strcmp(name, "current")) {
+    if (name[0] != 'c' || strcmp(name, "current")) {
         goto call_orig;
     }
 
@@ -873,19 +873,20 @@ static int security_context_to_sid_with_policy(struct selinux_policy *policy, co
     struct selinux_policy *orig_policy;
     struct policydb *policydb, *orig_policydb;
     struct sidtab *sidtab, *orig_sidtab;
-    char *scontext2;
+    char scontext2[256];
     struct context context, orig_context;
     int rc = 0, orig_rc = -EINVAL;
     u32 orig_sid;
 
-    /* An empty security context is never valid. */
-    if (!scontext_len)
+    (void)gfp_flags;
+
+    /* An empty or oversized security context is never valid. */
+    if (!scontext_len || scontext_len >= sizeof(scontext2))
         return -EINVAL;
 
     /* Copy the string to allow changes and ensure a NUL terminator */
-    scontext2 = kmemdup_nul(scontext, scontext_len, gfp_flags);
-    if (!scontext2)
-        return -ENOMEM;
+    memcpy(scontext2, scontext, scontext_len);
+    scontext2[scontext_len] = '\0';
 
     // removed: if (!selinux_initialized())
     *sid = SECSID_NULL;
@@ -939,7 +940,6 @@ out_unlock:
     rcu_read_unlock();
     if (orig_rc_p)
         *orig_rc_p = orig_rc;
-    kfree(scontext2);
     return rc;
 }
 
@@ -1034,18 +1034,17 @@ static int security_context_to_sid_live(const char *scontext, u32 scontext_len, 
 {
     struct selinux_policy *policy;
     struct context context;
-    char *scontext2;
+    char scontext2[256];
     u32 backup_sid;
     int rc;
 
-    /* An empty security context is never valid. */
-    if (!scontext_len)
+    /* An empty or oversized security context is never valid. */
+    if (!scontext_len || scontext_len >= sizeof(scontext2))
         return -EINVAL;
 
     /* Copy the string to allow changes and ensure a NUL terminator */
-    scontext2 = kmemdup_nul(scontext, scontext_len, GFP_KERNEL);
-    if (!scontext2)
-        return -ENOMEM;
+    memcpy(scontext2, scontext, scontext_len);
+    scontext2[scontext_len] = '\0';
 
     *sid = SECSID_NULL;
 retry:
@@ -1070,7 +1069,6 @@ retry:
     }
 out_unlock:
     rcu_read_unlock();
-    kfree(scontext2);
     return rc;
 }
 
